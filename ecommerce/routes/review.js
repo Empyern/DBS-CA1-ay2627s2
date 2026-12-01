@@ -3,6 +3,7 @@ const router = express.Router();
 const reviewController = require("../controllers/reviewController");
 const { verifyToken } = require("../middleware/auth");
 
+router.get("/retrieve/all", verifyToken, reviewController.getAllReviews);
 router.post("/create", verifyToken, reviewController.createReview);
 
 module.exports = router;

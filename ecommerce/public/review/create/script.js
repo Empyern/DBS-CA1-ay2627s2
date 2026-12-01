@@ -57,7 +57,7 @@ async function createReview(event) {
 
     if (data.success) {
       alert(data.message || "Review created successfully.", "success");
-      window.location.href = "/review/retrieve/";
+      window.location.href = "/product/retrieve/";
     } else {
       alert(data.message || "Failed to create review.", "error");
     }

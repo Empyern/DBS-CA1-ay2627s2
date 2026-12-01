@@ -17,8 +17,18 @@ const createReview = async (req, res) => {
     });
   } catch (error) {
     console.error("Error creating review:", error);
-    res.status(500).json({ success: false, message: error.message });
+    return res.status(500).json({ success: false, message: error.message });
   }
 };
 
-module.exports = { createReview };
+const getAllReviews = async (req, res) => {
+  try {
+    const reviews = await reviewModel.getAllReviews();
+    // console.log(reviews);
+    return res.status(200).json({ success: true, reviews });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: "Server error." });
+  }
+};
+
+module.exports = { createReview, getAllReviews };

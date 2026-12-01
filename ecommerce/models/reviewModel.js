@@ -10,4 +10,9 @@ const createReview = async (memberId, productId, rating, reviewText) => {
   return result.rows[0].pMessage;
 };
 
-module.exports = { createReview };
+const getAllReviews = async () => {
+  const result = await query("SELECT * FROM get_reviews()");
+  console.log(result.rows);
+  return result.rows;
+};
+module.exports = { createReview, getAllReviews };
