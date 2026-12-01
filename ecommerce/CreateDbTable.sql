@@ -50,7 +50,7 @@ CREATE TABLE review(
 	id SERIAL PRIMARY KEY,
 	rating SMALLINT NOT NULL CHECK (rating BETWEEN 1 AND 5),
 	review_text TEXT NOT NULL,
-	updated_at DATE DEFAULT NOW(),
+	updated_at TIMESTAMP DEFAULT NOW(),
 	member_id INT NOT NULL REFERENCES member(id),
     product_id INT NOT NULL REFERENCES product(id),
 	UNIQUE (member_id, product_id)
@@ -144,5 +144,30 @@ BEGIN
         TRIM(p_review)
     );
     p_message := 'Rating created successfully';
+END;
+$$;
+
+DROP FUNCTION IF EXISTS get_reviews();
+
+CREATE FUNCTION get_reviews()
+RETURNS TABLE(
+	id INT,
+	name VARCHAR,
+	rating SMALLINT,
+	review_text TEXT,
+	updated_at TIMESTAMP
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN 
+	RETURN QUERY 
+	SELECT 
+		r.id, 
+		p.name, 
+		r.rating,
+		r.review_text,
+		r.updated_at 
+		FROM review r
+	JOIN product p on r.product_id = p.id;
 END;
 $$;
