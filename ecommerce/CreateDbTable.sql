@@ -12,6 +12,7 @@ DROP TABLE IF EXISTS public.sale_order CASCADE;
 DROP TABLE IF EXISTS public.member CASCADE;
 DROP TABLE IF EXISTS public.member_role CASCADE;
 DROP TABLE IF EXISTS public.product CASCADE;
+DROP TABLE IF EXISTS public.review CASCADE;
 
 -- ============================================
 -- CREATE TABLES (Pre-existing schema)
@@ -45,6 +46,16 @@ CREATE TABLE public.product (
     manufactured_on TIMESTAMP WITHOUT TIME ZONE
 );
 
+CREATE TABLE review(
+	id SERIAL PRIMARY KEY,
+	rating SMALLINT NOT NULL CHECK (rating BETWEEN 1 AND 5),
+	review_text TEXT NOT NULL,
+	updated_at DATE DEFAULT NOW(),
+	member_id INT NOT NULL REFERENCES member(id),
+    product_id INT NOT NULL REFERENCES product(id),
+	UNIQUE (member_id, product_id)
+);
+
 CREATE TABLE public.sale_order (
     id SERIAL PRIMARY KEY,
     member_id INTEGER,
@@ -61,3 +72,77 @@ CREATE TABLE public.sale_order_item (
     CONSTRAINT fk_sale_order_item_sale_order FOREIGN KEY (sale_order_id) REFERENCES public.sale_order(id),
     CONSTRAINT fk_sale_order_item_product FOREIGN KEY (product_id) REFERENCES public.product(id)
 );
+
+DROP PROCEDURE IF EXISTS create_review(INT, INT, SMALLINT, TEXT);
+
+CREATE PROCEDURE create_review(
+    IN p_member_id INT,
+    IN p_product_id INT,
+    IN p_rating SMALLINT,
+    IN p_review TEXT,
+    OUT p_message TEXT
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF p_member_id IS NULL THEN
+        RAISE EXCEPTION 'Member ID is required.';
+    END IF;
+
+    IF p_product_id IS NULL THEN
+        RAISE EXCEPTION 'Product ID is required.';
+    END IF;
+
+    IF p_review IS NULL OR BTRIM(p_review) = '' THEN
+        RAISE EXCEPTION 'Review text is required.';
+    END IF;
+
+    -- Validate rating
+    IF p_rating IS NULL THEN
+        RAISE EXCEPTION 'Rating is required.';
+    END IF;
+
+    IF p_rating NOT BETWEEN 1 AND 5 THEN
+        RAISE EXCEPTION 'Rating must be between 1 and 5.';
+    END IF;
+
+    -- Validate completed purchase
+    IF NOT EXISTS (
+        SELECT *
+        FROM sale_order so
+        JOIN sale_order_item soi
+            ON soi.sale_order_id = so.id
+        WHERE so.member_id = p_member_id
+          AND soi.product_id = p_product_id
+          AND so.status = 'COMPLETED'
+    ) THEN
+        RAISE EXCEPTION
+            'You must purchase this product and complete the order before reviewing it.';
+    END IF;
+
+    -- Prevent duplicate reviews
+    IF EXISTS (
+        SELECT 1
+        FROM review
+        WHERE member_id = p_member_id
+          AND product_id = p_product_id
+    ) THEN
+        RAISE EXCEPTION
+            'You have already reviewed this product.';
+    END IF;
+
+    INSERT INTO review (
+        member_id,
+        product_id,
+        rating,
+        review_text
+    )
+    VALUES (
+        p_member_id,
+        p_product_id,
+        p_rating,
+        TRIM(p_review)
+    );
+    p_message := 'Rating created successfully';
+END;
+$$;
