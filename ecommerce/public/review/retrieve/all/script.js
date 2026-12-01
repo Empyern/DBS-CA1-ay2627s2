@@ -47,7 +47,7 @@ function renderReviews(reviews) {
       return `
     <div class="review-card">
         <h4>Review ID: ${review.id}</h4>
-        <p>Product Name:${review.productName}</p>
+        <p>Product Name: ${review.name}</p>
         <p>Rating: ${review.rating}</p>
         <p>Review Text: ${review.reviewText}</p>
         <p>Last Updated: ${formatTimestamp(review.updatedAt)}</p>
