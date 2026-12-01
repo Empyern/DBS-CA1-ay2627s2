@@ -52,7 +52,7 @@ async function createReview(event) {
       },
       body: JSON.stringify({ productId, rating, review }),
     });
-    console.log(res);
+
     const data = await res.json();
 
     if (data.success) {
