@@ -147,7 +147,7 @@ BEGIN
 END;
 $$;
 
-DROP FUNCTION IF EXISTS get_reviews();
+DROP FUNCTION IF EXISTS get_reviews;
 
 CREATE FUNCTION get_reviews()
 RETURNS TABLE(
@@ -169,5 +169,79 @@ BEGIN
 		r.updated_at 
 		FROM review r
 	JOIN product p on r.product_id = p.id;
+END;
+$$;
+
+DROP PROCEDURE IF EXISTS update_review;
+
+CREATE PROCEDURE update_review(
+    IN p_member_id INT,
+    IN p_product_id INT,
+    IN p_rating SMALLINT,
+    IN p_review TEXT,
+    OUT p_message TEXT
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    -- Validate member ID
+    IF p_member_id IS NULL THEN
+        RAISE EXCEPTION 'Member ID is required.';
+    END IF;
+
+    -- Validate product ID
+    IF p_product_id IS NULL THEN
+        RAISE EXCEPTION 'Product ID is required.';
+    END IF;
+
+    -- Validate review text
+    IF p_review IS NULL OR BTRIM(p_review) = '' THEN
+        RAISE EXCEPTION 'Review text is required.';
+    END IF;
+
+    -- Validate rating
+    IF p_rating IS NULL THEN
+        RAISE EXCEPTION 'Rating is required.';
+    END IF;
+
+    IF p_rating NOT BETWEEN 1 AND 5 THEN
+        RAISE EXCEPTION 'Rating must be between 1 and 5.';
+    END IF;
+
+    -- Validate completed purchase
+    IF NOT EXISTS (
+        SELECT 1
+        FROM sale_order so
+        JOIN sale_order_item soi
+            ON soi.sale_order_id = so.id
+        WHERE so.member_id = p_member_id
+          AND soi.product_id = p_product_id
+          AND so.status = 'COMPLETED'
+    ) THEN
+        RAISE EXCEPTION
+            'You must purchase this product and complete the order before updating your review.';
+    END IF;
+
+    -- Check whether review exists
+    IF NOT EXISTS (
+        SELECT 1
+        FROM review
+        WHERE member_id = p_member_id
+          AND product_id = p_product_id
+    ) THEN
+        RAISE EXCEPTION
+            'Review not found. You must create a review before updating it.';
+    END IF;
+
+    -- Update existing review
+    UPDATE review
+    SET
+        rating = p_rating,
+        review_text = TRIM(p_review)
+    WHERE member_id = p_member_id
+      AND product_id = p_product_id;
+
+    p_message := 'Review updated successfully';
+
 END;
 $$;

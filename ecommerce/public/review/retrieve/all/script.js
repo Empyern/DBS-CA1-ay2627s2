@@ -20,7 +20,6 @@ async function loadReviews() {
     });
 
     const data = await res.json();
-
     if (data.success) {
       renderReviews(data.reviews);
     } else {
@@ -51,12 +50,17 @@ function renderReviews(reviews) {
         <p>Rating: ${review.rating}</p>
         <p>Review Text: ${review.reviewText}</p>
         <p>Last Updated: ${formatTimestamp(review.updatedAt)}</p>
-        <button>Update Review</button>
+        <button onclick="goToUpdateReview(${review.id})">Update Review</button>
         <button>Delete Review</button>
     </div>
     `;
     })
     .join("");
+}
+
+function goToUpdateReview(reviewId) {
+  localStorage.setItem("selectedReviewId", reviewId);
+  window.location.href = `/review/update`;
 }
 
 function formatTimestamp(value) {

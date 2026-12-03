@@ -15,4 +15,15 @@ const getAllReviews = async () => {
   console.log(result.rows);
   return result.rows;
 };
-module.exports = { createReview, getAllReviews };
+
+const updateReview = async (reviewId, memberId, rating, reviewText) => {
+  const result = await query("CALL update_review($1, $2, $3, $4, NULL)", [
+    reviewId,
+    memberId,
+    rating,
+    reviewText,
+  ]);
+  return result.rows[0].pMessage;
+};
+
+module.exports = { createReview, getAllReviews, updateReview };
