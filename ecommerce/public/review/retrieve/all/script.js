@@ -66,7 +66,7 @@ function renderReviews(reviews) {
         <p>Review Text: ${review.reviewText}</p>
         <p>Last Updated: ${formatTimestamp(review.updatedAt)}</p>
         <button onclick="goToUpdateReview(${review.id})">Update Review</button>
-        <button>Delete Review</button>
+        <button onclick="goToDeleteReview(${review.id})">Delete Review</button>
     </div>
     `;
     })
@@ -76,6 +76,11 @@ function renderReviews(reviews) {
 function goToUpdateReview(reviewId) {
   localStorage.setItem("selectedReviewId", reviewId);
   window.location.href = `/review/update`;
+}
+
+function goToDeleteReview(reviewId) {
+  localStorage.setItem("selectedReviewId", reviewId);
+  window.location.href = `/review/delete`;
 }
 
 function formatTimestamp(value) {

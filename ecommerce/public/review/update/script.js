@@ -39,7 +39,6 @@ async function updateReview(event) {
   const rating = document.getElementById("rating").value;
   const review = document.getElementById("review").value.trim();
   const token = localStorage.getItem("token");
-  console.log(reviewId, rating, review, token);
 
   try {
     const res = await fetch(`/api/review/update/${reviewId}`, {

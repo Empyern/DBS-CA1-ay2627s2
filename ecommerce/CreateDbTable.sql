@@ -245,3 +245,40 @@ BEGIN
 
 END;
 $$;
+
+DROP PROCEDURE IF EXISTS delete_review;
+
+CREATE PROCEDURE delete_review(
+    IN p_member_id INT,
+    IN p_review_id INT,
+    OUT p_message TEXT
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF p_member_id IS NULL THEN
+        RAISE EXCEPTION 'Member ID is required.';
+    END IF;
+
+    IF p_review_id IS NULL THEN
+        RAISE EXCEPTION 'Review ID is required.';
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1
+        FROM review
+        WHERE id = p_review_id
+          AND member_id = p_member_id
+    ) THEN
+        RAISE EXCEPTION
+            'You cannot delete this review as you did not create it, or it does not exist.';
+    END IF;
+
+    DELETE FROM review
+    WHERE id = p_review_id
+      AND member_id = p_member_id;
+
+    p_message := 'Review successfully deleted';
+
+END;
+$$;

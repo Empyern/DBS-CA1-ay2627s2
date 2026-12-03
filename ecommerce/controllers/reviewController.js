@@ -50,4 +50,17 @@ const updateReview = async (req, res) => {
   }
 };
 
-module.exports = { createReview, getAllReviews, updateReview };
+const deleteReview = async (req, res) => {
+  try {
+    const reviewId = req.params.id;
+    const memberId = req.user.id;
+    const message = await reviewModel.deleteReview(memberId, reviewId);
+    console.log();
+    return res.status(200).json({ success: true, message: message });
+  } catch (error) {
+    console.error("Error deleting review:", error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+module.exports = { createReview, getAllReviews, updateReview, deleteReview };

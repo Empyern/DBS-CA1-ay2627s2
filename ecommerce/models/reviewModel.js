@@ -26,4 +26,12 @@ const updateReview = async (reviewId, memberId, rating, reviewText) => {
   return result.rows[0].pMessage;
 };
 
-module.exports = { createReview, getAllReviews, updateReview };
+const deleteReview = async (memberId, reviewId) => {
+  const result = await query("CALL delete_review($1, $2, NULL)", [
+    memberId,
+    reviewId,
+  ]);
+  return result.rows[0].pMessage;
+};
+
+module.exports = { createReview, getAllReviews, updateReview, deleteReview };
