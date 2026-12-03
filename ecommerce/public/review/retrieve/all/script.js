@@ -20,12 +20,14 @@ async function loadReviews() {
     });
 
     const data = await res.json();
+
     if (data.success) {
       renderReviews(data.reviews);
     } else {
       showError(data.message);
     }
   } catch (err) {
+    console.error("Error fetching reviews:", err);
     showError("Failed to load reviews. Please try again.");
   }
 }
@@ -43,11 +45,24 @@ function renderReviews(reviews) {
   }
   reviewContainer.innerHTML = reviews
     .map((review) => {
+      const rating = review.rating;
+
+      // AI magic, who knows. Like Technology, it is magic how it works but it does so
+      // And thus it shall not be touched nor questioned.
+      const stars = Array.from(
+        { length: 5 },
+        (_, index) => `
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" style="vertical-align: middle; fill: ${index < rating ? "#f5c518" : "#d1d5db"}">
+          <path d="M12 2.25 14.93 8.19l6.57.95-4.75 4.63 1.12 6.54L12 17.22l-5.87 3.09 1.12-6.54L2.5 9.14l6.57-.95L12 2.25Z"></path>
+        </svg>
+      `,
+      ).join("");
+
       return `
     <div class="review-card">
         <h4>Review ID: ${review.id}</h4>
         <p>Product Name: ${review.name}</p>
-        <p>Rating: ${review.rating}</p>
+        <p>Rating: <span role="img" aria-label="${rating} out of 5 stars">${stars}</span></p>
         <p>Review Text: ${review.reviewText}</p>
         <p>Last Updated: ${formatTimestamp(review.updatedAt)}</p>
         <button onclick="goToUpdateReview(${review.id})">Update Review</button>
