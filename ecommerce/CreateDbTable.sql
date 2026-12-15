@@ -9,6 +9,7 @@
 
 DROP TABLE IF EXISTS public.sale_order_item CASCADE;
 DROP TABLE IF EXISTS public.sale_order CASCADE;
+DROP TABLE IF EXISTS public.comment CASCADE;
 DROP TABLE IF EXISTS public.member CASCADE;
 DROP TABLE IF EXISTS public.member_role CASCADE;
 DROP TABLE IF EXISTS public.product CASCADE;
@@ -46,14 +47,38 @@ CREATE TABLE public.product (
     manufactured_on TIMESTAMP WITHOUT TIME ZONE
 );
 
-CREATE TABLE review(
-	id SERIAL PRIMARY KEY,
-	rating SMALLINT NOT NULL CHECK (rating BETWEEN 1 AND 5),
-	review_text TEXT NOT NULL,
-	updated_at TIMESTAMP DEFAULT NOW(),
-	member_id INT NOT NULL REFERENCES member(id),
-    product_id INT NOT NULL REFERENCES product(id),
-	UNIQUE (member_id, product_id)
+CREATE TABLE public.review (
+    id SERIAL PRIMARY KEY,
+    rating SMALLINT NOT NULL CHECK (rating BETWEEN 1 AND 5),
+    review_text TEXT NOT NULL CHECK (BTRIM(review_text) <> ''),
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    member_id INT NOT NULL REFERENCES public.member(id),
+    product_id INT NOT NULL REFERENCES public.product(id),
+    UNIQUE (member_id, product_id)
+);
+
+CREATE TABLE public.comment (
+    product_id INT NOT NULL REFERENCES public.product(id),
+    comment_id INT NOT NULL,
+    review_id INT NOT NULL,
+    member_id INT NOT NULL REFERENCES public.member(id),
+    parent_comment_id INT,
+    comment TEXT CHECK (comment IS NULL OR BTRIM(comment) <> ''),
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+
+    PRIMARY KEY (product_id, comment_id),
+    UNIQUE (product_id, review_id, comment_id),
+
+    FOREIGN KEY (review_id)
+        REFERENCES public.review(id)
+        ON DELETE CASCADE,
+    -- FK checks if a row that matches all three fields exist. 
+    --  ON DELETE shouldn't be necessary since there should be no delete operations happening on comment
+    FOREIGN KEY (product_id, review_id, parent_comment_id)
+        REFERENCES public.comment(product_id, review_id, comment_id)
+        ON DELETE SET NULL
 );
 
 CREATE TABLE public.sale_order (
@@ -73,9 +98,133 @@ CREATE TABLE public.sale_order_item (
     CONSTRAINT fk_sale_order_item_product FOREIGN KEY (product_id) REFERENCES public.product(id)
 );
 
+-- Helper Functions
+
+DROP FUNCTION IF EXISTS validate_required_id(INT, TEXT);
+DROP FUNCTION IF EXISTS validate_positive_id(INT, TEXT);
+DROP FUNCTION IF EXISTS validate_required_text(TEXT, TEXT);
+DROP FUNCTION IF EXISTS validate_rating(SMALLINT);
+DROP FUNCTION IF EXISTS validate_completed_purchase(INT, INT, TEXT);
+DROP FUNCTION IF EXISTS validate_product_exists(INT);
+
+CREATE OR REPLACE FUNCTION validate_required_id(p_id INT, p_error_message TEXT)
+RETURNS VOID
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF p_id IS NULL THEN
+        RAISE EXCEPTION '%', p_error_message;
+    END IF;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION validate_positive_id(p_id INT, p_error_message TEXT)
+RETURNS VOID
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF p_id IS NULL OR p_id <= 0 THEN
+        RAISE EXCEPTION '%', p_error_message;
+    END IF;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION validate_required_text(p_text TEXT, p_error_message TEXT)
+RETURNS VOID
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF p_text IS NULL OR BTRIM(p_text) = '' THEN
+        RAISE EXCEPTION '%', p_error_message;
+    END IF;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION validate_rating(p_rating SMALLINT)
+RETURNS VOID
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF p_rating IS NULL THEN
+        RAISE EXCEPTION 'Rating is required.';
+    END IF;
+
+    IF p_rating NOT BETWEEN 1 AND 5 THEN
+        RAISE EXCEPTION 'Rating must be between 1 and 5.';
+    END IF;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION validate_completed_purchase(
+    p_member_id INT,
+    p_product_id INT,
+    p_error_message TEXT
+)
+RETURNS VOID
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM public.sale_order so
+        JOIN public.sale_order_item soi
+            ON soi.sale_order_id = so.id
+        WHERE so.member_id = p_member_id
+          AND soi.product_id = p_product_id
+          AND so.status = 'COMPLETED'
+    ) THEN
+        RAISE EXCEPTION '%', p_error_message;
+    END IF;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION validate_product_exists(p_product_id INT)
+RETURNS VOID
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM public.product
+        WHERE id = p_product_id
+    ) THEN
+        RAISE EXCEPTION 'Product not found.';
+    END IF;
+END;
+$$;
+
+DROP FUNCTION IF EXISTS validate_review_update_access(INT, INT);
+
+CREATE OR REPLACE FUNCTION validate_review_update_access(p_member_id INT, p_review_id INT)
+RETURNS VOID
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_product_id INT;
+BEGIN
+    SELECT product_id
+    INTO v_product_id
+    FROM public.review
+    WHERE member_id = p_member_id
+      AND id = p_review_id;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Review not found, or you do not have permission to update it.';
+    END IF;
+
+    PERFORM validate_completed_purchase(
+        p_member_id,
+        v_product_id,
+        'You must purchase this product and complete the order before updating your review.'
+    );
+END;
+$$;
+
+-- Review Methods
+
 DROP PROCEDURE IF EXISTS create_review(INT, INT, SMALLINT, TEXT);
 
-CREATE PROCEDURE create_review(
+CREATE OR REPLACE PROCEDURE create_review(
     IN p_member_id INT,
     IN p_product_id INT,
     IN p_rating SMALLINT,
@@ -85,53 +234,27 @@ CREATE PROCEDURE create_review(
 LANGUAGE plpgsql
 AS $$
 BEGIN
-    IF p_member_id IS NULL THEN
-        RAISE EXCEPTION 'Member ID is required.';
-    END IF;
-
-    IF p_product_id IS NULL THEN
-        RAISE EXCEPTION 'Product ID is required.';
-    END IF;
-
-    IF p_review IS NULL OR BTRIM(p_review) = '' THEN
-        RAISE EXCEPTION 'Review text is required.';
-    END IF;
-
-    -- Validate rating
-    IF p_rating IS NULL THEN
-        RAISE EXCEPTION 'Rating is required.';
-    END IF;
-
-    IF p_rating NOT BETWEEN 1 AND 5 THEN
-        RAISE EXCEPTION 'Rating must be between 1 and 5.';
-    END IF;
-
-    -- Validate completed purchase
-    IF NOT EXISTS (
-        SELECT *
-        FROM sale_order so
-        JOIN sale_order_item soi
-            ON soi.sale_order_id = so.id
-        WHERE so.member_id = p_member_id
-          AND soi.product_id = p_product_id
-          AND so.status = 'COMPLETED'
-    ) THEN
-        RAISE EXCEPTION
-            'You must purchase this product and complete the order before reviewing it.';
-    END IF;
+    PERFORM validate_positive_id(p_member_id, 'Member ID is required.');
+    PERFORM validate_positive_id(p_product_id, 'Product ID is required.');
+    PERFORM validate_required_text(p_review, 'Review text is required.');
+    PERFORM validate_rating(p_rating);
+    PERFORM validate_completed_purchase(
+        p_member_id,
+        p_product_id,
+        'You must purchase this product and complete the order before reviewing it.'
+    );
 
     -- Prevent duplicate reviews
     IF EXISTS (
         SELECT 1
-        FROM review
+        FROM public.review
         WHERE member_id = p_member_id
           AND product_id = p_product_id
     ) THEN
-        RAISE EXCEPTION
-            'You have already reviewed this product.';
+        RAISE EXCEPTION 'You have already reviewed this product.';
     END IF;
 
-    INSERT INTO review (
+    INSERT INTO public.review (
         member_id,
         product_id,
         rating,
@@ -141,42 +264,53 @@ BEGIN
         p_member_id,
         p_product_id,
         p_rating,
-        TRIM(p_review)
+        BTRIM(p_review)
     );
-    p_message := 'Rating created successfully';
+
+    p_message := 'Review created successfully';
 END;
 $$;
 
-DROP FUNCTION IF EXISTS get_reviews;
+DROP FUNCTION IF EXISTS get_reviews();
 
 CREATE FUNCTION get_reviews()
 RETURNS TABLE(
-	id INT,
-	name VARCHAR,
-	rating SMALLINT,
-	review_text TEXT,
-	updated_at TIMESTAMP
+    id INT,
+    product_id INT,
+    product_name VARCHAR,
+    member_username VARCHAR,
+    rating SMALLINT,
+    review_text TEXT,
+    created_at TIMESTAMP,
+    updated_at TIMESTAMP
 )
 LANGUAGE plpgsql
 AS $$
-BEGIN 
-	RETURN QUERY 
-	SELECT 
-		r.id, 
-		p.name, 
-		r.rating,
-		r.review_text,
-		r.updated_at 
-		FROM review r
-	JOIN product p on r.product_id = p.id;
+BEGIN
+    RETURN QUERY
+    SELECT
+        r.id,
+        p.id,
+        p.name,
+        m.username,
+        r.rating,
+        r.review_text,
+        r.created_at,
+        r.updated_at
+    FROM public.review r
+    JOIN public.product p
+        ON r.product_id = p.id
+    JOIN public.member m
+        ON r.member_id = m.id
+    ORDER BY r.updated_at DESC, r.id DESC;
 END;
 $$;
 
-DROP PROCEDURE IF EXISTS update_review;
+DROP PROCEDURE IF EXISTS update_review(INT, INT, SMALLINT, TEXT);
 
-CREATE PROCEDURE update_review(
+CREATE OR REPLACE PROCEDURE update_review(
     IN p_member_id INT,
-    IN p_product_id INT,
+    IN p_review_id INT,
     IN p_rating SMALLINT,
     IN p_review TEXT,
     OUT p_message TEXT
@@ -184,71 +318,31 @@ CREATE PROCEDURE update_review(
 LANGUAGE plpgsql
 AS $$
 BEGIN
-    -- Validate member ID
-    IF p_member_id IS NULL THEN
-        RAISE EXCEPTION 'Member ID is required.';
-    END IF;
+    PERFORM validate_positive_id(p_member_id, 'Member ID is required.');
+    PERFORM validate_positive_id(p_review_id, 'Review ID is required.');
+    PERFORM validate_required_text(p_review, 'Review text is required.');
+    PERFORM validate_rating(p_rating);
+    PERFORM validate_review_update_access(p_member_id, p_review_id);
 
-    -- Validate product ID
-    IF p_product_id IS NULL THEN
-        RAISE EXCEPTION 'Product ID is required.';
-    END IF;
-
-    -- Validate review text
-    IF p_review IS NULL OR BTRIM(p_review) = '' THEN
-        RAISE EXCEPTION 'Review text is required.';
-    END IF;
-
-    -- Validate rating
-    IF p_rating IS NULL THEN
-        RAISE EXCEPTION 'Rating is required.';
-    END IF;
-
-    IF p_rating NOT BETWEEN 1 AND 5 THEN
-        RAISE EXCEPTION 'Rating must be between 1 and 5.';
-    END IF;
-
-    -- Validate completed purchase
-    IF NOT EXISTS (
-        SELECT 1
-        FROM sale_order so
-        JOIN sale_order_item soi
-            ON soi.sale_order_id = so.id
-        WHERE so.member_id = p_member_id
-          AND soi.product_id = p_product_id
-          AND so.status = 'COMPLETED'
-    ) THEN
-        RAISE EXCEPTION
-            'You must purchase this product and complete the order before updating your review.';
-    END IF;
-
-    -- Check whether review exists
-    IF NOT EXISTS (
-        SELECT 1
-        FROM review
-        WHERE member_id = p_member_id
-          AND product_id = p_product_id
-    ) THEN
-        RAISE EXCEPTION
-            'Review not found. You must create a review before updating it.';
-    END IF;
-
-    -- Update existing review
-    UPDATE review
+    UPDATE public.review
     SET
         rating = p_rating,
-        review_text = TRIM(p_review)
+        review_text = BTRIM(p_review),
+        updated_at = NOW()
     WHERE member_id = p_member_id
-      AND product_id = p_product_id;
+      AND id = p_review_id;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Review not found, or you do not have permission to update it.';
+    END IF;
 
     p_message := 'Review updated successfully';
-
 END;
 $$;
 
-DROP PROCEDURE IF EXISTS delete_review;
+DROP PROCEDURE IF EXISTS delete_review(INT, INT);
 
-CREATE PROCEDURE delete_review(
+CREATE OR REPLACE PROCEDURE delete_review(
     IN p_member_id INT,
     IN p_review_id INT,
     OUT p_message TEXT
@@ -256,29 +350,267 @@ CREATE PROCEDURE delete_review(
 LANGUAGE plpgsql
 AS $$
 BEGIN
-    IF p_member_id IS NULL THEN
-        RAISE EXCEPTION 'Member ID is required.';
-    END IF;
+    PERFORM validate_positive_id(p_member_id, 'Member ID is required.');
+    PERFORM validate_positive_id(p_review_id, 'Review ID is required.');
 
-    IF p_review_id IS NULL THEN
-        RAISE EXCEPTION 'Review ID is required.';
-    END IF;
-
-    IF NOT EXISTS (
-        SELECT 1
-        FROM review
-        WHERE id = p_review_id
-          AND member_id = p_member_id
-    ) THEN
-        RAISE EXCEPTION
-            'You cannot delete this review as you did not create it, or it does not exist.';
-    END IF;
-
-    DELETE FROM review
+    DELETE FROM public.review
     WHERE id = p_review_id
       AND member_id = p_member_id;
 
-    p_message := 'Review successfully deleted';
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'You cannot delete this review as you did not create it, or it does not exist.';
+    END IF;
 
+    p_message := 'Review successfully deleted';
+END;
+$$;
+
+-- Comment Methods
+
+DROP PROCEDURE IF EXISTS create_comment(INT, INT, INT, INT, TEXT);
+
+CREATE OR REPLACE PROCEDURE create_comment(
+    IN p_member_id INT,
+    IN p_product_id INT,
+    IN p_review_id INT,
+    IN p_parent_comment_id INT,
+    IN p_comment_message TEXT,
+    OUT p_message TEXT
+)
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    current_comment_id INT;
+BEGIN
+    PERFORM validate_positive_id(p_member_id, 'Member ID is required.');
+    PERFORM validate_positive_id(p_product_id, 'Product ID is required.');
+    PERFORM validate_positive_id(p_review_id, 'Review ID is required.');
+    PERFORM validate_required_text(p_comment_message, 'Comment message is required.');
+
+    IF p_parent_comment_id IS NOT NULL THEN
+        PERFORM validate_positive_id(p_parent_comment_id, 'Parent comment ID must be positive.');
+    END IF;
+
+    -- Check whether review belongs to this product
+    IF NOT EXISTS (
+        SELECT 1
+        FROM public.review
+        WHERE id = p_review_id
+          AND product_id = p_product_id
+    ) THEN
+        RAISE EXCEPTION 'The review does not belong to this product.';
+    END IF;
+
+    -- Lock product row
+    PERFORM 1
+    FROM public.product
+    WHERE id = p_product_id
+    FOR UPDATE;
+
+    -- Check whether parent comment exists
+    IF p_parent_comment_id IS NOT NULL THEN
+        IF NOT EXISTS (
+            SELECT 1
+            FROM public.comment
+            WHERE product_id = p_product_id
+              AND comment_id = p_parent_comment_id
+              AND review_id = p_review_id
+        ) THEN
+            RAISE EXCEPTION 'The parent comment does not exist for this review.';
+        END IF;
+    END IF;
+
+    -- Generate next comment ID
+    SELECT COALESCE(MAX(comment_id), 0) + 1
+    INTO current_comment_id
+    FROM public.comment
+    WHERE product_id = p_product_id;
+
+    -- Insert comment
+    INSERT INTO public.comment (
+        member_id,
+        product_id,
+        comment_id,
+        review_id,
+        parent_comment_id,
+        comment
+    )
+    VALUES (
+        p_member_id,
+        p_product_id,
+        current_comment_id,
+        p_review_id,
+        p_parent_comment_id,
+        BTRIM(p_comment_message)
+    );
+
+    p_message := 'Comment successfully posted';
+END;
+$$;
+
+DROP PROCEDURE IF EXISTS delete_comment(INT, INT, INT);
+
+CREATE OR REPLACE PROCEDURE delete_comment(
+    IN p_member_id INT,
+    IN p_product_id INT,
+    IN p_comment_id INT,
+    OUT p_message TEXT
+)
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_comment TEXT;
+BEGIN
+    PERFORM validate_positive_id(p_member_id, 'Member ID is required.');
+    PERFORM validate_positive_id(p_product_id, 'Product ID is required.');
+    PERFORM validate_positive_id(p_comment_id, 'Comment ID is required.');
+
+    SELECT comment
+    INTO v_comment
+    FROM public.comment
+    WHERE product_id = p_product_id
+      AND comment_id = p_comment_id
+      AND member_id = p_member_id;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'You can only delete comments that you posted.';
+    END IF;
+
+    IF v_comment IS NULL THEN
+        RAISE EXCEPTION 'Comment has already been deleted.';
+    END IF;
+
+    UPDATE public.comment
+    SET
+        comment = NULL,
+        updated_at = NOW()
+    WHERE product_id = p_product_id
+      AND comment_id = p_comment_id;
+
+    p_message := 'Comment successfully deleted';
+END;
+$$;
+
+DROP FUNCTION IF EXISTS get_products();
+DROP FUNCTION IF EXISTS get_product_by_id(INT);
+DROP FUNCTION IF EXISTS get_product_reviews(INT);
+DROP FUNCTION IF EXISTS get_review_comments(INT);
+
+CREATE FUNCTION get_products()
+RETURNS SETOF public.product
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    RETURN QUERY
+    SELECT p.*
+    FROM public.product p
+    ORDER BY p.id;
+END;
+$$;
+
+CREATE FUNCTION get_product_by_id(IN p_product_id INT)
+RETURNS TABLE(
+    id INT,
+    name VARCHAR,
+    description TEXT,
+    unit_price NUMERIC,
+    stock_quantity NUMERIC,
+    country VARCHAR,
+    product_type VARCHAR,
+    image_url VARCHAR,
+    manufactured_on TIMESTAMP
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    PERFORM validate_required_id(p_product_id, 'Product ID is required.');
+    PERFORM validate_product_exists(p_product_id);
+
+    RETURN QUERY
+    SELECT
+        p.id,
+        p.name,
+        p.description,
+        p.unit_price,
+        p.stock_quantity,
+        p.country,
+        p.product_type,
+        p.image_url,
+        p.manufactured_on
+    FROM public.product p
+    WHERE p.id = p_product_id;
+END;
+$$;
+
+CREATE FUNCTION get_product_reviews(IN p_product_id INT)
+RETURNS TABLE(
+    review_id INT,
+    member_id INT,
+    member_username VARCHAR,
+    rating SMALLINT,
+    review_text TEXT,
+    created_at TIMESTAMP,
+    updated_at TIMESTAMP
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    PERFORM validate_required_id(p_product_id, 'Product ID is required.');
+    PERFORM validate_product_exists(p_product_id);
+
+    RETURN QUERY
+    SELECT
+        r.id,
+        m.id,
+        m.username,
+        r.rating,
+        r.review_text,
+        r.created_at,
+        r.updated_at
+    FROM public.review r
+    JOIN public.member m
+        ON m.id = r.member_id
+    WHERE r.product_id = p_product_id
+    ORDER BY r.updated_at DESC, r.id DESC;
+END;
+$$;
+
+CREATE FUNCTION get_review_comments(IN p_review_id INT)
+RETURNS TABLE(
+    comment_id INT,
+    parent_comment_id INT,
+    member_id INT,
+    member_username VARCHAR,
+    comment TEXT,
+    created_at TIMESTAMP,
+    updated_at TIMESTAMP
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    PERFORM validate_positive_id(p_review_id, 'Review ID is required.');
+
+    IF NOT EXISTS (
+        SELECT 1
+        FROM public.review
+        WHERE id = p_review_id
+    ) THEN
+        RAISE EXCEPTION 'Review not found.';
+    END IF;
+
+    RETURN QUERY
+    SELECT
+        c.comment_id,
+        c.parent_comment_id,
+        c.member_id,
+        m.username,
+        c.comment,
+        c.created_at,
+        c.updated_at
+    FROM public.comment c
+    JOIN public.member m
+        ON m.id = c.member_id
+    WHERE c.review_id = p_review_id
+    ORDER BY c.comment_id;
 END;
 $$;
