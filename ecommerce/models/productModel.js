@@ -1,27 +1,50 @@
 const { query } = require("../config/database");
 
 const getAllProducts = async () => {
-  const result = await query("SELECT * FROM public.product ORDER BY id");
+  const result = await query("SELECT * FROM get_products()");
   return result.rows;
 };
 
 const getProductById = async (id) => {
-  const result = await query("SELECT * FROM public.product WHERE id = $1", [id]);
+  const result = await query("SELECT * FROM get_product_by_id($1)", [id]);
   return result.rows[0];
 };
 
 const getProductWithReviews = async (id) => {
-  const product = await query("SELECT * FROM public.product WHERE id = $1", [id]);
-  const reviews = await query(
-    `SELECT r.id, r.rating, r.review_text, r.updated_at,
-            m.username AS member_username
-     FROM public.review r
-     JOIN public.member m ON r.member_id = m.id
-     WHERE r.product_id = $1
-     ORDER BY r.updated_at DESC`,
-    [id]
-  );
-  return { product: product.rows[0], reviews: reviews.rows };
+  const [productResult, reviewResult] = await Promise.all([
+    query("SELECT * FROM get_product_by_id($1)", [id]),
+    query("SELECT * FROM get_product_reviews($1)", [id]),
+  ]);
+
+  const product = productResult.rows[0];
+  if (!product) {
+    throw new Error("Product not found.");
+  }
+
+  const reviews = [];
+  for (const review of reviewResult.rows) {
+    const commentResult = await query(
+      "SELECT * FROM get_review_comments($1)",
+      [review.reviewId],
+    );
+
+    reviews.push({
+      id: review.reviewId,
+      rating: review.rating,
+      reviewText: review.reviewText,
+      createdAt: review.createdAt,
+      updatedAt: review.updatedAt,
+      memberUsername: review.memberUsername,
+      comments: commentResult.rows.map((comment) => ({
+        id: comment.commentId,
+        parentCommentId: comment.parentCommentId,
+        comment: comment.comment == null ? "[deleted]" : comment.comment,
+        memberId: comment.memberId,
+      })),
+    });
+  }
+
+  return { product, reviews };
 };
 
 module.exports = { getAllProducts, getProductById, getProductWithReviews };

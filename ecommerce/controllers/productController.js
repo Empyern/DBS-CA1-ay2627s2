@@ -14,12 +14,23 @@ const getProductById = async (req, res) => {
   try {
     const { id } = req.params;
     const data = await productModel.getProductWithReviews(id);
-    if (!data.product) {
-      return res.status(404).json({ success: false, message: "Product not found." });
+
+    for (const review of data.reviews) {
+      for (const comment of review.comments) {
+        comment.canDelete =
+          comment.comment !== "[deleted]" && comment.memberId === req.user.id;
+        delete comment.memberId;
+      }
     }
+
     res.json({ success: true, ...data });
   } catch (err) {
     console.error(err);
+    if (err.message === "Product not found.") {
+      return res
+        .status(404)
+        .json({ success: false, message: "Product not found." });
+    }
     res.status(500).json({ success: false, message: "Server error." });
   }
 };

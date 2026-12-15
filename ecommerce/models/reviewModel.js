@@ -16,10 +16,10 @@ const getAllReviews = async () => {
   return result.rows;
 };
 
-const updateReview = async (reviewId, memberId, rating, reviewText) => {
+const updateReview = async (memberId, reviewId, rating, reviewText) => {
   const result = await query("CALL update_review($1, $2, $3, $4, NULL)", [
-    reviewId,
     memberId,
+    reviewId,
     rating,
     reviewText,
   ]);
