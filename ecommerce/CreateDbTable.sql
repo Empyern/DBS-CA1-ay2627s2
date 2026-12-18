@@ -614,3 +614,113 @@ BEGIN
     ORDER BY c.comment_id;
 END;
 $$;
+
+DROP FUNCTION IF EXISTS public.get_sale_order_summary(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT);
+CREATE OR REPLACE FUNCTION get_sale_order_summary(
+    p_start_date TEXT DEFAULT NULL,
+    p_end_date TEXT DEFAULT NULL,
+    p_product_type TEXT DEFAULT NULL,
+    p_gender TEXT DEFAULT NULL,
+    p_status TEXT DEFAULT NULL,
+    p_sort_by TEXT DEFAULT 'order_date'
+)
+RETURNS TABLE (
+    order_id INTEGER,
+    order_datetime TIMESTAMP WITHOUT TIME ZONE,
+    customer_name CHARACTER VARYING,
+    gender CHARACTER(1),
+    product_name CHARACTER VARYING,
+    product_type CHARACTER VARYING,
+    quantity NUMERIC,
+    unit_price NUMERIC,
+    total_amount NUMERIC,
+    status CHARACTER VARYING
+)
+LANGUAGE PLPGSQL
+STABLE
+AS $$
+DECLARE
+    v_start_date DATE;
+    v_end_date DATE;
+    v_start_date_text TEXT := NULLIF(BTRIM(p_start_date), '');
+    v_end_date_text TEXT := NULLIF(BTRIM(p_end_date), '');
+    v_product_type TEXT := NULLIF(BTRIM(p_product_type), '');
+    v_gender TEXT := NULLIF(BTRIM(p_gender), '');
+    v_status TEXT := NULLIF(BTRIM(p_status), '');
+    v_sort_by TEXT := COALESCE(NULLIF(BTRIM(p_sort_by), ''), 'order_date');
+BEGIN
+    IF v_start_date_text IS NOT NULL THEN
+        IF v_start_date_text !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN
+            RAISE EXCEPTION 'Start date must be a valid YYYY-MM-DD date.';
+        END IF;
+        BEGIN
+            v_start_date := v_start_date_text::DATE;
+        EXCEPTION
+            WHEN invalid_datetime_format OR datetime_field_overflow THEN
+                RAISE EXCEPTION 'Start date must be a valid YYYY-MM-DD date.';
+        END;
+    END IF;
+
+    IF v_end_date_text IS NOT NULL THEN
+        IF v_end_date_text !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN
+            RAISE EXCEPTION 'End date must be a valid YYYY-MM-DD date.';
+        END IF;
+        BEGIN
+            v_end_date := v_end_date_text::DATE;
+        EXCEPTION
+            WHEN invalid_datetime_format OR datetime_field_overflow THEN
+                RAISE EXCEPTION 'End date must be a valid YYYY-MM-DD date.';
+        END;
+    END IF;
+
+    IF v_start_date IS NOT NULL AND v_end_date IS NOT NULL
+       AND v_start_date > v_end_date THEN
+        RAISE EXCEPTION 'Start date cannot be after end date.';
+    END IF;
+
+    IF v_product_type IS NOT NULL AND v_product_type NOT IN (
+        'Classic Bottle', 'Insulated Bottle', 'Sports Bottle', 'Tumbler',
+        'Kids Bottle', 'Infuser Bottle', 'Flask', 'Travel Bottle',
+        'Filtered Bottle', 'Corporate Gift', 'Premium Bottle', 'Tea Bottle',
+        'Eco Bottle'
+    ) THEN
+        RAISE EXCEPTION 'Invalid product category.';
+    END IF;
+
+    IF v_gender IS NOT NULL AND v_gender NOT IN ('M', 'F') THEN
+        RAISE EXCEPTION 'Invalid gender filter.';
+    END IF;
+
+    IF v_status IS NOT NULL AND v_status NOT IN ('COMPLETED', 'PACKING', 'CANCELLED') THEN
+        RAISE EXCEPTION 'Invalid order status filter.';
+    END IF;
+
+    IF v_sort_by NOT IN ('order_date', 'total_amount', 'customer_name', 'status') THEN
+        RAISE EXCEPTION 'Invalid sort option.';
+    END IF;
+
+    RETURN QUERY
+    SELECT
+        so.id AS order_id,
+        so.order_datetime,
+        m.username AS customer_name,
+        m.gender,
+        p.name AS product_name,
+        p.product_type,
+        soi.quantity,
+        p.unit_price,
+        soi.quantity * p.unit_price AS total_amount,
+        so.status
+    FROM public.sale_order so
+    JOIN public.member m ON m.id = so.member_id
+    JOIN public.sale_order_item soi ON soi.sale_order_id = so.id
+    JOIN public.product p ON p.id = soi.product_id
+    WHERE (v_start_date IS NULL OR so.order_datetime::DATE >= v_start_date)
+      AND (v_end_date IS NULL OR so.order_datetime::DATE <= v_end_date)
+      AND (v_product_type IS NULL OR p.product_type = v_product_type)
+      AND (v_gender IS NULL OR m.gender::TEXT = v_gender)
+      AND (v_status IS NULL OR so.status = v_status)
+    ORDER BY
+        so.order_datetime DESC;
+END;
+$$;
