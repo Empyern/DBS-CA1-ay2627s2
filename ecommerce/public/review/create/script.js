@@ -41,7 +41,6 @@ async function createReview(event) {
   const rating = document.getElementById("rating").value;
   const review = document.getElementById("review").value.trim();
   const token = localStorage.getItem("token");
-  console.log(productId, rating, review, token);
 
   try {
     const res = await fetch("/api/review/create", {
@@ -59,10 +58,25 @@ async function createReview(event) {
       alert(data.message || "Review created successfully.", "success");
       window.location.href = "/product/retrieve/";
     } else {
-      alert(data.message || "Failed to create review.", "error");
+      showMessage(data.message || "Failed to create review.", "error");
     }
   } catch (error) {
     console.error("Error creating review:", error);
-    alert("Failed to create review. Please try again.", "error");
+    showMessage("Failed to create review. Please try again.", "error");
   }
+}
+
+function showMessage(message, type) {
+  const element = document.getElementById("message");
+  element.textContent = message;
+  element.className = `message ${type}`;
+}
+
+function escapeHtml(value) {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#039;");
 }

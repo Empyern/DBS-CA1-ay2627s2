@@ -15,7 +15,7 @@ function renderReviewForm() {
   const formContainer = document.getElementById("reviewFormContainer");
 
   formContainer.innerHTML = `
-    <h2>Update Review</h2>
+    <h2>Delete Review</h2>
     <form id="reviewForm">
       <label for="reviewId">Review ID:</label>
       <input type="text" id="reviewId" name="reviewId" value="${reviewId}" readonly>
@@ -45,7 +45,7 @@ async function deleteReview(event) {
 
     const data = await res.json();
     if (data.success) {
-      alert(data.message, "success");
+      alert(data.message);
       window.location.href = "/review/retrieve/all";
     } else {
       showError(data.message || "Failed to delete review.");
