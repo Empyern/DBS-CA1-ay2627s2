@@ -721,6 +721,10 @@ BEGIN
       AND (v_gender IS NULL OR m.gender::TEXT = v_gender)
       AND (v_status IS NULL OR so.status = v_status)
     ORDER BY
-        so.order_datetime DESC;
+        CASE WHEN v_sort_by = 'total_amount' THEN (soi.quantity * p.unit_price) END DESC,
+        CASE WHEN v_sort_by = 'customer_name' THEN m.username END ASC,
+        CASE WHEN v_sort_by = 'status' THEN so.status END ASC,
+        CASE WHEN v_sort_by = 'order_date' THEN so.order_datetime END DESC,
+        so.id DESC;
 END;
 $$;
