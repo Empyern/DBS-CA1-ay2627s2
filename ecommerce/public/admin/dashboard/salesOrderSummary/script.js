@@ -138,11 +138,15 @@ function renderTable(rows) {
         ? statusClasses[row.status]
         : "";
       const orderDate = row.orderDatetime
-        ? new Date(row.orderDatetime).toLocaleDateString("en-US", {
-            day: "2-digit",
-            month: "short",
-            year: "numeric",
-          })
+        ? new Date(row.orderDatetime)
+            .toDateString({
+              day: "2-digit",
+              month: "short",
+              year: "numeric",
+            })
+            .split(" ")
+            .slice(1)
+            .join(" ")
         : "–";
 
       return `
@@ -265,15 +269,60 @@ function resetFilters() {
   document.getElementById("message").className = "message hidden";
 }
 
-// =============================================================
-// TODO: Implement this function to export the table as CSV
-// This function should:
-// 1. Read the table rows from the HTML table
-// 2. Convert the rows to CSV format
-// 3. Trigger a file download
-// =============================================================
 function exportCSV() {
-  // Optional: Students to implement this function
+  const table = document.getElementById("summaryTable");
+  const headers = table.querySelectorAll("thead th");
+  const rows = table.querySelectorAll("tbody tr");
+
+  let csv = "";
+  let exportedRows = 0;
+
+  // Add headers
+  for (let i = 0; i < headers.length; i++) {
+    if (i > 0) csv += ",";
+    csv += headers[i].textContent.trim();
+  }
+
+  // Add data from rows
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    if (
+      row.classList.contains("loading-row") ||
+      row.querySelector(".table-placeholder")
+    ) {
+      continue;
+    }
+
+    // Add data from singular row
+    const cells = row.querySelectorAll("td");
+    let csvRow = "";
+    for (let i = 0; i < cells.length; i++) {
+      if (i > 0) csvRow += ",";
+      let value = cells[i].textContent.trim();
+      //First cell/column is order id. Trim the # from order id
+      if (i === 0) value = value.replace(/^#/, "");
+      csvRow += value;
+    }
+
+    csv += `\r\n${csvRow}`;
+    exportedRows++;
+  }
+
+  if (exportedRows === 0) {
+    showMessage(
+      document.getElementById("message"),
+      "No data to export. Please search first.",
+      "error",
+    );
+    return;
+  }
+
+  const link = document.createElement("a");
+  link.href = `data:text/csv;charset=utf-8,${encodeURIComponent(`\uFEFF${csv}`)}`;
+  link.download = `sales-order-summary-${formatDate(new Date())}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
 }
 
 function showMessage(el, msg, type) {
