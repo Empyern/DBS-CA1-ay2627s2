@@ -271,9 +271,9 @@ BEGIN
 END;
 $$;
 
-DROP FUNCTION IF EXISTS get_reviews();
+DROP FUNCTION IF EXISTS get_reviews(INT);
 
-CREATE FUNCTION get_reviews()
+CREATE FUNCTION get_reviews(IN p_member_id INT)
 RETURNS TABLE(
     id INT,
     product_id INT,
@@ -287,6 +287,8 @@ RETURNS TABLE(
 LANGUAGE plpgsql
 AS $$
 BEGIN
+    PERFORM validate_positive_id(p_member_id, 'Member ID is required.');
+
     RETURN QUERY
     SELECT
         r.id,
@@ -302,6 +304,7 @@ BEGIN
         ON r.product_id = p.id
     JOIN public.member m
         ON r.member_id = m.id
+    WHERE r.member_id = p_member_id
     ORDER BY r.updated_at DESC, r.id DESC;
 END;
 $$;
@@ -494,7 +497,7 @@ $$;
 DROP FUNCTION IF EXISTS get_products();
 DROP FUNCTION IF EXISTS get_product_by_id(INT);
 DROP FUNCTION IF EXISTS get_product_reviews(INT);
-DROP FUNCTION IF EXISTS get_review_comments(INT);
+DROP FUNCTION IF EXISTS get_comments(INT);
 
 CREATE FUNCTION get_products()
 RETURNS SETOF public.product
@@ -575,7 +578,7 @@ BEGIN
 END;
 $$;
 
-CREATE FUNCTION get_review_comments(IN p_review_id INT)
+CREATE FUNCTION get_comments(IN p_review_id INT)
 RETURNS TABLE(
     comment_id INT,
     parent_comment_id INT,
