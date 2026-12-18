@@ -23,7 +23,7 @@ const createReview = async (req, res) => {
 
 const getAllReviews = async (req, res) => {
   try {
-    const reviews = await reviewModel.getAllReviews();
+    const reviews = await reviewModel.getAllReviews(req.user.id);
 
     return res.status(200).json({ success: true, reviews });
   } catch (err) {

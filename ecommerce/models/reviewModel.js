@@ -10,8 +10,8 @@ const createReview = async (memberId, productId, rating, reviewText) => {
   return result.rows[0].pMessage;
 };
 
-const getAllReviews = async () => {
-  const result = await query("SELECT * FROM get_reviews()");
+const getAllReviews = async (memberId) => {
+  const result = await query("SELECT * FROM get_reviews($1)", [memberId]);
   console.log(result.rows);
   return result.rows;
 };

@@ -24,7 +24,7 @@ const getProductWithReviews = async (id) => {
   const reviews = [];
   for (const review of reviewResult.rows) {
     const commentResult = await query(
-      "SELECT * FROM get_review_comments($1)",
+      "SELECT * FROM get_comments($1)",
       [review.reviewId],
     );
 
