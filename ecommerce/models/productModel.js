@@ -34,6 +34,7 @@ const getProductWithReviews = async (id) => {
       reviewText: review.reviewText,
       createdAt: review.createdAt,
       updatedAt: review.updatedAt,
+      memberId: review.memberId,
       memberUsername: review.memberUsername,
       comments: commentResult.rows.map((comment) => ({
         id: comment.commentId,

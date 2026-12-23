@@ -384,6 +384,8 @@ LANGUAGE plpgsql
 AS $$
 DECLARE
     current_comment_id INT;
+    review_member_id INT;
+    parent_member_id INT;
 BEGIN
     PERFORM validate_positive_id(p_member_id, 'Member ID is required.');
     PERFORM validate_positive_id(p_product_id, 'Product ID is required.');
@@ -404,6 +406,17 @@ BEGIN
         RAISE EXCEPTION 'The review does not belong to this product.';
     END IF;
 
+    SELECT member_id
+    INTO review_member_id
+    FROM public.review
+    WHERE id = p_review_id
+      AND product_id = p_product_id;
+
+    IF p_parent_comment_id IS NULL
+       AND p_member_id = review_member_id THEN
+        RAISE EXCEPTION 'The review author cannot post a top-level comment on their own review.';
+    END IF;
+
     -- Lock product row
     PERFORM 1
     FROM public.product
@@ -420,6 +433,18 @@ BEGIN
               AND review_id = p_review_id
         ) THEN
             RAISE EXCEPTION 'The parent comment does not exist for this review.';
+        END IF;
+
+        SELECT member_id
+        INTO parent_member_id
+        FROM public.comment
+        WHERE product_id = p_product_id
+          AND comment_id = p_parent_comment_id
+          AND review_id = p_review_id;
+
+        IF p_member_id = review_member_id
+           AND p_member_id = parent_member_id THEN
+            RAISE EXCEPTION 'The review author can only reply to comments made by other members.';
         END IF;
     END IF;
 

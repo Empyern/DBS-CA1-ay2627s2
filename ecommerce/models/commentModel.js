@@ -4,7 +4,7 @@ const createComment = async (
   memberId,
   productId,
   reviewId,
-  parentCommentId,
+  parentCommentId = null,
   commentText,
 ) => {
   const result = await query("CALL create_comment($1, $2, $3, $4, $5, NULL)", [
