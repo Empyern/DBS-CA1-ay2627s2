@@ -75,7 +75,8 @@ CREATE TABLE public.comment (
         REFERENCES public.review(id)
         ON DELETE CASCADE,
     -- FK checks if a row that matches all three fields exist. 
-    --  ON DELETE shouldn't be necessary since there should be no delete operations happening on comment
+    --  ON DELETE shouldn't be necessary since there should be no delete operations happening on comment unless 
+    -- the review is deleted but that is what the above FK is for.
     FOREIGN KEY (product_id, review_id, parent_comment_id)
         REFERENCES public.comment(product_id, review_id, comment_id)
         ON DELETE SET NULL
