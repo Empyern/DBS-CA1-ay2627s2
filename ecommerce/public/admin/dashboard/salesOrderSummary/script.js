@@ -108,7 +108,7 @@ function renderTable(rows) {
   }
 
   const escapeHTML = (value) =>
-    String(value == null ? "–" : value).replace(
+    String(value == null ? "-" : value).replace(
       /[&<>"']/g,
       (character) =>
         ({
@@ -183,42 +183,11 @@ function renderTable(rows) {
 // 3. Display the values in the stat cards
 // =============================================================
 function updateStatCards(rows) {
-  // TODO: Students to implement this function
-  const completedRows = rows.filter((row) => row.status === "COMPLETED");
-  const orderIds = [];
-  const completedOrderIds = [];
-  const customers = [];
-  const totalRevenue = completedRows.reduce(
-    (total, row) => total + (Number(row.totalAmount) || 0),
-    0,
-  );
-
-  rows.forEach((row) => {
-    const orderId = row.orderId != null ? row.orderId : row.id;
-    const customerName = row.customerName || row.username;
-
-    if (orderId != null && !orderIds.includes(orderId)) {
-      orderIds.push(orderId);
-    }
-
-    if (customerName && !customers.includes(customerName)) {
-      customers.push(customerName);
-    }
-
-    if (
-      row.status === "COMPLETED" &&
-      orderId != null &&
-      !completedOrderIds.includes(orderId)
-    ) {
-      completedOrderIds.push(orderId);
-    }
-  });
-
-  const totalOrders = orderIds.length;
-  const completedOrders = completedOrderIds.length;
-  const totalCustomers = customers.length;
-  const averageOrderValue =
-    completedOrders > 0 ? totalRevenue / completedOrders : 0;
+  const summary = rows[0] || {};
+  const totalOrders = Number(summary.totalOrders) || 0;
+  const totalRevenue = Number(summary.totalRevenue) || 0;
+  const totalCustomers = Number(summary.totalCustomers) || 0;
+  const averageOrderValue = Number(summary.averageOrderValue) || 0;
 
   document.getElementById("statTotalOrders").textContent = totalOrders;
   document.getElementById("statTotalRevenue").textContent =

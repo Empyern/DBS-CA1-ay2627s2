@@ -663,7 +663,11 @@ RETURNS TABLE (
     quantity NUMERIC,
     unit_price NUMERIC,
     total_amount NUMERIC,
-    status CHARACTER VARYING
+    status CHARACTER VARYING,
+    total_orders INTEGER,
+    total_revenue NUMERIC,
+    total_customers INTEGER,
+    average_order_value NUMERIC
 )
 LANGUAGE PLPGSQL
 STABLE
@@ -729,31 +733,85 @@ BEGIN
     END IF;
 
     RETURN QUERY
+    WITH filtered_data AS (
+        SELECT
+            so.id AS order_id,
+            so.order_datetime,
+            m.username AS customer_name,
+            m.gender,
+            p.name AS product_name,
+            p.product_type,
+            soi.quantity,
+            p.unit_price,
+            soi.quantity * p.unit_price AS total_amount,
+            so.status
+        FROM public.sale_order so
+        JOIN public.member m ON m.id = so.member_id
+        JOIN public.sale_order_item soi ON soi.sale_order_id = so.id
+        JOIN public.product p ON p.id = soi.product_id
+        WHERE (v_start_date IS NULL OR so.order_datetime::DATE >= v_start_date)
+          AND (v_end_date IS NULL OR so.order_datetime::DATE <= v_end_date)
+          AND (v_product_type IS NULL OR p.product_type = v_product_type)
+          AND (v_gender IS NULL OR m.gender::TEXT = v_gender)
+          AND (v_status IS NULL OR so.status = v_status)
+    ),
+    order_totals AS (
+        SELECT
+            fd.order_id,
+            MAX(fd.status) AS status,
+            SUM(fd.total_amount) AS order_amount
+        FROM filtered_data fd
+        GROUP BY fd.order_id
+    ),
+    summary_stats AS (
+        SELECT
+            (SELECT COUNT(DISTINCT fd.order_id)
+             FROM filtered_data fd)::INTEGER AS total_orders,
+            (SELECT COUNT(DISTINCT fd.customer_name)
+             FROM filtered_data fd)::INTEGER AS total_customers,
+            COALESCE(
+                (SELECT SUM(ot.order_amount)
+                 FROM order_totals ot
+                 WHERE ot.status = 'COMPLETED'),
+                0
+            )::NUMERIC AS total_revenue,
+            CASE
+                WHEN (SELECT COUNT(*) FROM order_totals ot
+                      WHERE ot.status = 'COMPLETED') = 0 THEN 0::NUMERIC
+                ELSE COALESCE(
+                    (SELECT SUM(ot.order_amount)
+                     FROM order_totals ot
+                     WHERE ot.status = 'COMPLETED')
+                    / (SELECT COUNT(*)
+                       FROM order_totals ot
+                       WHERE ot.status = 'COMPLETED'),
+                    0
+                )
+            END AS average_order_value
+        FROM (SELECT 1) AS base
+    )
     SELECT
-        so.id AS order_id,
-        so.order_datetime,
-        m.username AS customer_name,
-        m.gender,
-        p.name AS product_name,
-        p.product_type,
-        soi.quantity,
-        p.unit_price,
-        soi.quantity * p.unit_price AS total_amount,
-        so.status
-    FROM public.sale_order so
-    JOIN public.member m ON m.id = so.member_id
-    JOIN public.sale_order_item soi ON soi.sale_order_id = so.id
-    JOIN public.product p ON p.id = soi.product_id
-    WHERE (v_start_date IS NULL OR so.order_datetime::DATE >= v_start_date)
-      AND (v_end_date IS NULL OR so.order_datetime::DATE <= v_end_date)
-      AND (v_product_type IS NULL OR p.product_type = v_product_type)
-      AND (v_gender IS NULL OR m.gender::TEXT = v_gender)
-      AND (v_status IS NULL OR so.status = v_status)
+        fd.order_id,
+        fd.order_datetime,
+        fd.customer_name,
+        fd.gender,
+        fd.product_name,
+        fd.product_type,
+        fd.quantity,
+        fd.unit_price,
+        fd.total_amount,
+        fd.status,
+        ss.total_orders,
+        ss.total_revenue,
+        ss.total_customers,
+        ss.average_order_value
+    FROM filtered_data fd
+    CROSS JOIN summary_stats ss
     ORDER BY
-        CASE WHEN v_sort_by = 'total_amount' THEN (soi.quantity * p.unit_price) END DESC,
-        CASE WHEN v_sort_by = 'customer_name' THEN m.username END ASC,
-        CASE WHEN v_sort_by = 'status' THEN so.status END ASC,
-        CASE WHEN v_sort_by = 'order_date' THEN so.order_datetime END DESC,
-        so.id DESC;
+        CASE WHEN v_sort_by = 'total_amount' THEN fd.total_amount END DESC,
+        CASE WHEN v_sort_by = 'customer_name' THEN fd.customer_name END ASC,
+        CASE WHEN v_sort_by = 'status' THEN fd.status END ASC,
+        CASE WHEN v_sort_by = 'order_date' THEN fd.order_datetime END DESC,
+        fd.order_id DESC;
 END;
 $$;
