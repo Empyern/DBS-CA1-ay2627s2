@@ -202,6 +202,7 @@ function renderCommentTree(comments, reviewId, parentCommentId) {
     .map(
       (comment) => `
       <article class="comment-card">
+        <strong>${escapeHtml(comment.memberUsername || "User")}</strong>
         <p>${escapeHtml(comment.comment)}</p>
         <div class="comment-actions">
           <button

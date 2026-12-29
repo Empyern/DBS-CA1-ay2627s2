@@ -41,6 +41,7 @@ const getProductWithReviews = async (id) => {
         parentCommentId: comment.parentCommentId,
         comment: comment.comment == null ? "[deleted]" : comment.comment,
         memberId: comment.memberId,
+        memberUsername: comment.memberUsername,
       })),
     });
   }
