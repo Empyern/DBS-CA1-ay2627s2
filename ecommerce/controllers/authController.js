@@ -24,6 +24,9 @@ const login = async (req, res) => {
     res.json({ success: true, token, member: { id: member.id, username: member.username, role: member.role } });
   } catch (err) {
     console.error(err);
+    if (err.code === "23505") {
+      return res.status(409).json({ success: false, message: err.message });
+    }
     res.status(500).json({ success: false, message: "Server error." });
   }
 };
@@ -43,6 +46,9 @@ const register = async (req, res) => {
     res.status(201).json({ success: true, message: "Registration successful.", member });
   } catch (err) {
     console.error(err);
+    if (err.code === "23505") {
+      return res.status(409).json({ success: false, message: "Username or email already exists." });
+    }
     res.status(500).json({ success: false, message: "Server error." });
   }
 };

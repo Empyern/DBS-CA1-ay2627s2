@@ -6,7 +6,7 @@ const getAllProducts = async (req, res) => {
     res.json({ success: true, products });
   } catch (err) {
     console.error(err);
-    res.status(500).json({ success: false, message: "Server error." });
+    return res.status(500).json({ success: false, message: "Server error." });
   }
 };
 
@@ -26,12 +26,14 @@ const getProductById = async (req, res) => {
     res.json({ success: true, ...data });
   } catch (err) {
     console.error(err);
-    if (err.message === "Product not found.") {
-      return res
-        .status(404)
-        .json({ success: false, message: "Product not found." });
+    switch (err.code) {
+      case "P0002":
+        return res.status(404).json({ success: false, message: err.message });
+      case "22023":
+        return res.status(400).json({ success: false, message: err.message });
+      default:
+        return res.status(500).json({ success: false, message: "Server error." });
     }
-    res.status(500).json({ success: false, message: "Server error." });
   }
 };
 

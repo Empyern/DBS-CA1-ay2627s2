@@ -100,6 +100,11 @@ CREATE TABLE public.sale_order_item (
 );
 
 -- Helper Functions
+-- Application SQLSTATE contract:
+-- 22023 = invalid argument/input
+-- P0002 = resource not found
+-- 42501 = operation forbidden
+-- 23505 = duplicate/conflict
 
 DROP FUNCTION IF EXISTS validate_required_id(INT, TEXT);
 DROP FUNCTION IF EXISTS validate_positive_id(INT, TEXT);
@@ -114,7 +119,7 @@ LANGUAGE plpgsql
 AS $$
 BEGIN
     IF p_id IS NULL THEN
-        RAISE EXCEPTION '%', p_error_message;
+        RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = p_error_message;
     END IF;
 END;
 $$;
@@ -125,7 +130,7 @@ LANGUAGE plpgsql
 AS $$
 BEGIN
     IF p_id IS NULL OR p_id <= 0 THEN
-        RAISE EXCEPTION '%', p_error_message;
+        RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = p_error_message;
     END IF;
 END;
 $$;
@@ -136,7 +141,7 @@ LANGUAGE plpgsql
 AS $$
 BEGIN
     IF p_text IS NULL OR BTRIM(p_text) = '' THEN
-        RAISE EXCEPTION '%', p_error_message;
+        RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = p_error_message;
     END IF;
 END;
 $$;
@@ -147,11 +152,11 @@ LANGUAGE plpgsql
 AS $$
 BEGIN
     IF p_rating IS NULL THEN
-        RAISE EXCEPTION 'Rating is required.';
+        RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'Rating is required.';
     END IF;
 
     IF p_rating NOT BETWEEN 1 AND 5 THEN
-        RAISE EXCEPTION 'Rating must be between 1 and 5.';
+        RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'Rating must be between 1 and 5.';
     END IF;
 END;
 $$;
@@ -174,7 +179,7 @@ BEGIN
           AND soi.product_id = p_product_id
           AND so.status = 'COMPLETED'
     ) THEN
-        RAISE EXCEPTION '%', p_error_message;
+        RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = p_error_message;
     END IF;
 END;
 $$;
@@ -189,7 +194,7 @@ BEGIN
         FROM public.product
         WHERE id = p_product_id
     ) THEN
-        RAISE EXCEPTION 'Product not found.';
+        RAISE EXCEPTION USING ERRCODE = 'P0002', MESSAGE = 'Product not found.';
     END IF;
 END;
 $$;
@@ -210,7 +215,7 @@ BEGIN
       AND id = p_review_id;
 
     IF NOT FOUND THEN
-        RAISE EXCEPTION 'Review not found, or you do not have permission to update it.';
+        RAISE EXCEPTION USING ERRCODE = 'P0002', MESSAGE = 'Review not found, or you do not have permission to update it.';
     END IF;
 
     PERFORM validate_completed_purchase(
@@ -252,7 +257,7 @@ BEGIN
         WHERE member_id = p_member_id
           AND product_id = p_product_id
     ) THEN
-        RAISE EXCEPTION 'You have already reviewed this product.';
+        RAISE EXCEPTION USING ERRCODE = '23505', MESSAGE = 'You have already reviewed this product.';
     END IF;
 
     INSERT INTO public.review (
@@ -337,7 +342,7 @@ BEGIN
       AND id = p_review_id;
 
     IF NOT FOUND THEN
-        RAISE EXCEPTION 'Review not found, or you do not have permission to update it.';
+        RAISE EXCEPTION USING ERRCODE = 'P0002', MESSAGE = 'Review not found, or you do not have permission to update it.';
     END IF;
 
     p_message := 'Review updated successfully';
@@ -357,12 +362,29 @@ BEGIN
     PERFORM validate_positive_id(p_member_id, 'Member ID is required.');
     PERFORM validate_positive_id(p_review_id, 'Review ID is required.');
 
+    IF NOT EXISTS (
+        SELECT 1
+        FROM public.review
+        WHERE id = p_review_id
+    ) THEN
+        RAISE EXCEPTION USING ERRCODE = 'P0002', MESSAGE = 'Review not found.';
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1
+        FROM public.review
+        WHERE id = p_review_id
+          AND member_id = p_member_id
+    ) THEN
+        RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'You cannot delete this review as you did not create it.';
+    END IF;
+
     DELETE FROM public.review
     WHERE id = p_review_id
       AND member_id = p_member_id;
 
     IF NOT FOUND THEN
-        RAISE EXCEPTION 'You cannot delete this review as you did not create it, or it does not exist.';
+        RAISE EXCEPTION USING ERRCODE = 'P0002', MESSAGE = 'Review not found.';
     END IF;
 
     p_message := 'Review successfully deleted';
@@ -404,7 +426,7 @@ BEGIN
         WHERE id = p_review_id
           AND product_id = p_product_id
     ) THEN
-        RAISE EXCEPTION 'The review does not belong to this product.';
+        RAISE EXCEPTION USING ERRCODE = 'P0002', MESSAGE = 'The review does not belong to this product.';
     END IF;
 
     SELECT member_id
@@ -415,7 +437,7 @@ BEGIN
 
     IF p_parent_comment_id IS NULL
        AND p_member_id = review_member_id THEN
-        RAISE EXCEPTION 'The review author cannot post a top-level comment on their own review.';
+        RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'The review author cannot post a top-level comment on their own review.';
     END IF;
 
     -- Lock product row
@@ -433,7 +455,7 @@ BEGIN
               AND comment_id = p_parent_comment_id
               AND review_id = p_review_id
         ) THEN
-            RAISE EXCEPTION 'The parent comment does not exist for this review.';
+            RAISE EXCEPTION USING ERRCODE = 'P0002', MESSAGE = 'The parent comment does not exist for this review.';
         END IF;
 
         SELECT member_id
@@ -445,7 +467,7 @@ BEGIN
 
         IF p_member_id = review_member_id
            AND p_member_id = parent_member_id THEN
-            RAISE EXCEPTION 'The review author can only reply to comments made by other members.';
+            RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'The review author can only reply to comments made by other members.';
         END IF;
     END IF;
 
@@ -494,6 +516,25 @@ BEGIN
     PERFORM validate_positive_id(p_product_id, 'Product ID is required.');
     PERFORM validate_positive_id(p_comment_id, 'Comment ID is required.');
 
+    IF NOT EXISTS (
+        SELECT 1
+        FROM public.comment
+        WHERE product_id = p_product_id
+          AND comment_id = p_comment_id
+    ) THEN
+        RAISE EXCEPTION USING ERRCODE = 'P0002', MESSAGE = 'Comment not found.';
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1
+        FROM public.comment
+        WHERE product_id = p_product_id
+          AND comment_id = p_comment_id
+          AND member_id = p_member_id
+    ) THEN
+        RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'You can only delete comments that you posted.';
+    END IF;
+
     SELECT comment
     INTO v_comment
     FROM public.comment
@@ -501,12 +542,8 @@ BEGIN
       AND comment_id = p_comment_id
       AND member_id = p_member_id;
 
-    IF NOT FOUND THEN
-        RAISE EXCEPTION 'You can only delete comments that you posted.';
-    END IF;
-
     IF v_comment IS NULL THEN
-        RAISE EXCEPTION 'Comment has already been deleted.';
+        RAISE EXCEPTION USING ERRCODE = '23505', MESSAGE = 'Comment has already been deleted.';
     END IF;
 
     UPDATE public.comment
@@ -552,7 +589,7 @@ RETURNS TABLE(
 LANGUAGE plpgsql
 AS $$
 BEGIN
-    PERFORM validate_required_id(p_product_id, 'Product ID is required.');
+    PERFORM validate_positive_id(p_product_id, 'Product ID is required.');
     PERFORM validate_product_exists(p_product_id);
 
     RETURN QUERY
@@ -584,7 +621,7 @@ RETURNS TABLE(
 LANGUAGE plpgsql
 AS $$
 BEGIN
-    PERFORM validate_required_id(p_product_id, 'Product ID is required.');
+    PERFORM validate_positive_id(p_product_id, 'Product ID is required.');
     PERFORM validate_product_exists(p_product_id);
 
     RETURN QUERY
@@ -624,7 +661,7 @@ BEGIN
         FROM public.review
         WHERE id = p_review_id
     ) THEN
-        RAISE EXCEPTION 'Review not found.';
+        RAISE EXCEPTION USING ERRCODE = 'P0002', MESSAGE = 'Review not found.';
     END IF;
 
     RETURN QUERY
@@ -684,31 +721,31 @@ DECLARE
 BEGIN
     IF v_start_date_text IS NOT NULL THEN
         IF v_start_date_text !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN
-            RAISE EXCEPTION 'Start date must be a valid YYYY-MM-DD date.';
+            RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'Start date must be a valid YYYY-MM-DD date.';
         END IF;
         BEGIN
             v_start_date := v_start_date_text::DATE;
         EXCEPTION
             WHEN invalid_datetime_format OR datetime_field_overflow THEN
-                RAISE EXCEPTION 'Start date must be a valid YYYY-MM-DD date.';
+                RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'Start date must be a valid YYYY-MM-DD date.';
         END;
     END IF;
 
     IF v_end_date_text IS NOT NULL THEN
         IF v_end_date_text !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN
-            RAISE EXCEPTION 'End date must be a valid YYYY-MM-DD date.';
+            RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'End date must be a valid YYYY-MM-DD date.';
         END IF;
         BEGIN
             v_end_date := v_end_date_text::DATE;
         EXCEPTION
             WHEN invalid_datetime_format OR datetime_field_overflow THEN
-                RAISE EXCEPTION 'End date must be a valid YYYY-MM-DD date.';
+                RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'End date must be a valid YYYY-MM-DD date.';
         END;
     END IF;
 
     IF v_start_date IS NOT NULL AND v_end_date IS NOT NULL
        AND v_start_date > v_end_date THEN
-        RAISE EXCEPTION 'Start date cannot be after end date.';
+        RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'Start date cannot be after end date.';
     END IF;
 
     IF v_product_type IS NOT NULL AND v_product_type NOT IN (
@@ -717,19 +754,19 @@ BEGIN
         'Filtered Bottle', 'Corporate Gift', 'Premium Bottle', 'Tea Bottle',
         'Eco Bottle'
     ) THEN
-        RAISE EXCEPTION 'Invalid product category.';
+        RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'Invalid product category.';
     END IF;
 
     IF v_gender IS NOT NULL AND v_gender NOT IN ('M', 'F') THEN
-        RAISE EXCEPTION 'Invalid gender filter.';
+        RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'Invalid gender filter.';
     END IF;
 
     IF v_status IS NOT NULL AND v_status NOT IN ('COMPLETED', 'PACKING', 'CANCELLED') THEN
-        RAISE EXCEPTION 'Invalid order status filter.';
+        RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'Invalid order status filter.';
     END IF;
 
     IF v_sort_by NOT IN ('order_date', 'total_amount', 'customer_name', 'status') THEN
-        RAISE EXCEPTION 'Invalid sort option.';
+        RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'Invalid sort option.';
     END IF;
 
     RETURN QUERY

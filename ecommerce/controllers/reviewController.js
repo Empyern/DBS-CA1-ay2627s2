@@ -17,7 +17,18 @@ const createReview = async (req, res) => {
     });
   } catch (error) {
     console.error("Error creating review:", error);
-    return res.status(500).json({ success: false, message: error.message });
+    switch (error.code) {
+      case "23505":
+        return res.status(409).json({ success: false, message: error.message });
+      case "42501":
+        return res.status(403).json({ success: false, message: error.message });
+      case "P0002":
+        return res.status(404).json({ success: false, message: error.message });
+      case "22023":
+        return res.status(400).json({ success: false, message: error.message });
+      default:
+        return res.status(500).json({ success: false, message: error.message });
+    }
   }
 };
 
@@ -27,7 +38,15 @@ const getAllReviews = async (req, res) => {
 
     return res.status(200).json({ success: true, reviews });
   } catch (err) {
-    return res.status(500).json({ success: false, message: err.message });
+    console.error("Error retrieving reviews:", err);
+    switch (err.code) {
+      case "P0002":
+        return res.status(404).json({ success: false, message: err.message });
+      case "22023":
+        return res.status(400).json({ success: false, message: err.message });
+      default:
+        return res.status(500).json({ success: false, message: err.message });
+    }
   }
 };
 
@@ -46,7 +65,16 @@ const updateReview = async (req, res) => {
     return res.status(200).json({ success: true, message: message });
   } catch (error) {
     console.error("Error updating review:", error);
-    return res.status(500).json({ success: false, message: error.message });
+    switch (error.code) {
+      case "42501":
+        return res.status(403).json({ success: false, message: error.message });
+      case "P0002":
+        return res.status(404).json({ success: false, message: error.message });
+      case "22023":
+        return res.status(400).json({ success: false, message: error.message });
+      default:
+        return res.status(500).json({ success: false, message: error.message });
+    }
   }
 };
 
@@ -59,7 +87,14 @@ const deleteReview = async (req, res) => {
     return res.status(200).json({ success: true, message: message });
   } catch (error) {
     console.error("Error deleting review:", error);
-    return res.status(500).json({ success: false, message: error.message });
+    switch (error.code) {
+      case "42501":
+        return res.status(403).json({ success: false, message: error.message });
+      case "P0002":
+        return res.status(404).json({ success: false, message: error.message });
+      default:
+        return res.status(500).json({ success: false, message: error.message });
+    }
   }
 };
 

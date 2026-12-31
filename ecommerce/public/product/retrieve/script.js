@@ -50,7 +50,6 @@ async function createComment(reviewId, parentCommentId = null) {
     showMessage(data.message, "success");
     loadProduct(currentProductId);
   } catch (error) {
-    console.error("Error creating comment:", error);
     showError(error.message);
   }
 }
@@ -79,6 +78,7 @@ async function deleteComment(commentId) {
     loadProduct(currentProductId);
   } catch (error) {
     console.error("Error deleting comment:", error);
+
     showError(error.message);
   }
 }
